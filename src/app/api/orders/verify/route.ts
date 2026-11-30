@@ -77,6 +77,21 @@ export async function GET(request: NextRequest) {
     if (isSupabaseConfigured && paymentVerified) {
       try {
         const client = getServiceSupabase();
+
+        // 1. Fetch current order state to guarantee strict idempotency (send SMS only ONCE)
+        let checkQuery = client
+          .from("orders")
+          .select("id, order_number, payment_status, customer_name, customer_phone, total_amount");
+
+        if (orderNumber) {
+          checkQuery = checkQuery.eq("order_number", orderNumber);
+        } else {
+          checkQuery = checkQuery.eq("paystack_reference", reference);
+        }
+
+        const { data: existingOrder } = await checkQuery.maybeSingle();
+        const wasAlreadyPaid = existingOrder?.payment_status === "paid";
+
         let query = client
           .from("orders")
           .update({
@@ -100,9 +115,14 @@ export async function GET(request: NextRequest) {
           console.warn("[Orders Verify] Supabase update warning:", updateErr.message);
         } else {
           updatedOrder = dbUpdated;
-          if (updatedOrder?.customer_phone) {
+          // Only send SMS once when transition to paid occurs
+          if (!wasAlreadyPaid && updatedOrder?.customer_phone) {
             sendOrderPaidCustomerSMS(updatedOrder).catch((e) =>
               console.warn("[Orders Verify] SMS notify error:", e)
+            );
+          } else if (wasAlreadyPaid) {
+            console.log(
+              `[Orders Verify] Order #${updatedOrder?.order_number || orderNumber} was already paid. Skipping duplicate SMS dispatch.`
             );
           }
         }

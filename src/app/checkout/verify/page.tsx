@@ -34,6 +34,7 @@ function VerifyContent() {
   const [paymentInfo, setPaymentInfo] = useState<any>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const verificationAttempted = React.useRef(false);
 
   useEffect(() => {
     if (!reference) {
@@ -41,6 +42,11 @@ function VerifyContent() {
       setLoading(false);
       return;
     }
+
+    if (verificationAttempted.current) {
+      return;
+    }
+    verificationAttempted.current = true;
 
     let isMounted = true;
 

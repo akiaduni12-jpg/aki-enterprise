@@ -33,34 +33,44 @@ export const DEFAULT_SMS_CONFIG: SMSConfig = {
   notifyAdminOnOrder: true,
 };
 
-// In-memory log buffer for runtime audit
-const recentSMSLogs: SMSLogEntry[] = [
-  {
-    id: "sms-init-1",
-    to: "0551243372",
-    message: "Aki Enterprise Arkesel SMS gateway initialized successfully.",
-    type: "admin_alert",
-    status: "sent",
-    response: "SMS Service Connected",
-    timestamp: new Date().toISOString(),
-  },
-];
+// ==============================================================================
+// IDEMPOTENCY & DEDUPLICATION ENGINE
+// Prevents duplicate SMS dispatches to save SMS bundles and avoid spam
+// ==============================================================================
+const sentDeduplicationCache = new Map<string, number>();
+const DEDUPLICATION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-export function getSMSLogs(): SMSLogEntry[] {
-  return recentSMSLogs;
+export function isSMSAlreadySent(key: string): boolean {
+  const timestamp = sentDeduplicationCache.get(key);
+  if (!timestamp) return false;
+  if (Date.now() - timestamp > DEDUPLICATION_TTL_MS) {
+    sentDeduplicationCache.delete(key);
+    return false;
+  }
+  return true;
 }
 
-export function recordSMSLog(entry: Omit<SMSLogEntry, "id" | "timestamp">) {
-  const newLog: SMSLogEntry = {
-    ...entry,
-    id: `sms-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    timestamp: new Date().toISOString(),
-  };
-  recentSMSLogs.unshift(newLog);
-  if (recentSMSLogs.length > 50) {
-    recentSMSLogs.pop();
+export function markSMSSent(key: string) {
+  sentDeduplicationCache.set(key, Date.now());
+  // Prune old entries if cache grows large
+  if (sentDeduplicationCache.size > 1000) {
+    const now = Date.now();
+    for (const [k, time] of sentDeduplicationCache.entries()) {
+      if (now - time > DEDUPLICATION_TTL_MS) {
+        sentDeduplicationCache.delete(k);
+      }
+    }
   }
-  return newLog;
+}
+
+// Minimal stub for backwards compatibility (no database or memory bloat)
+export function getSMSLogs(): SMSLogEntry[] {
+  return [];
+}
+
+export function recordSMSLog(_entry: Omit<SMSLogEntry, "id" | "timestamp">) {
+  // Activity logging moved to official Arkesel portal to eliminate database & memory overhead
+  return null;
 }
 
 /**
@@ -198,22 +208,11 @@ export async function sendArkeselSMS({
       (!responseJson ||
         responseJson.status === "success" ||
         responseJson.code === "100" ||
+        responseJson.code === 100 ||
+        responseJson.code === "ok" ||
         String(responseText).toLowerCase().includes("successful") ||
+        String(responseText).toLowerCase().includes("successfully") ||
         String(responseText).toLowerCase().includes("100"));
-
-    const statusNote = isSuccess
-      ? "sent"
-      : responseText.toLowerCase().includes("sender") || responseText.toLowerCase().includes("approval")
-      ? "pending_sender_id"
-      : "failed";
-
-    recordSMSLog({
-      to: formattedPhone,
-      message,
-      type,
-      status: statusNote,
-      response: responseText.slice(0, 150),
-    });
 
     return {
       success: isSuccess,
@@ -222,13 +221,6 @@ export async function sendArkeselSMS({
     };
   } catch (error: any) {
     console.error("[Arkesel SMS] Send error:", error);
-    recordSMSLog({
-      to: formattedPhone,
-      message,
-      type,
-      status: "failed",
-      response: error.message,
-    });
     return { success: false, message: error.message || "Network error sending SMS." };
   }
 }
@@ -272,7 +264,7 @@ export async function insertArkeselContact({
 }
 
 // ============================================================================
-// AUTOMATED ORDER LIFECYCLE SMS DISPATCHERS
+// AUTOMATED ORDER LIFECYCLE SMS DISPATCHERS (STRICT IDEMPOTENT SINGLE DISPATCH)
 // ============================================================================
 
 export async function sendOrderCreatedCustomerSMS(order: {
@@ -282,6 +274,17 @@ export async function sendOrderCreatedCustomerSMS(order: {
   total_amount: number;
   fulfillment_type?: string;
 }) {
+  if (!order?.order_number || !order?.customer_phone) {
+    return { success: false, message: "Missing order information" };
+  }
+
+  const idempotencyKey = `order_created_cust:${order.order_number}`;
+  if (isSMSAlreadySent(idempotencyKey)) {
+    console.log(`[Arkesel SMS] Order created customer SMS for #${order.order_number} already dispatched. Suppressed duplicate.`);
+    return { success: true, message: "Customer order SMS already dispatched." };
+  }
+  markSMSSent(idempotencyKey);
+
   const firstName = order.customer_name?.split(" ")[0] || "Valued Customer";
   const fulfillmentNote =
     order.fulfillment_type === "shop_pickup"
@@ -290,11 +293,18 @@ export async function sendOrderCreatedCustomerSMS(order: {
 
   const message = `Hello ${firstName}, your Aki Enterprise order #${order.order_number} for GH₵ ${order.total_amount.toLocaleString()} is received! ${fulfillmentNote} WhatsApp/Call: 0551243372.`;
 
-  return sendArkeselSMS({
+  const res = await sendArkeselSMS({
     to: order.customer_phone,
     message,
     type: "order_created",
   });
+
+  if (!res.success) {
+    // Release key on explicit failure to allow retry if needed
+    sentDeduplicationCache.delete(idempotencyKey);
+  }
+
+  return res;
 }
 
 export async function sendOrderCreatedAdminAlertSMS(order: {
@@ -305,13 +315,30 @@ export async function sendOrderCreatedAdminAlertSMS(order: {
   delivery_city?: string;
   fulfillment_type?: string;
 }) {
+  if (!order?.order_number) {
+    return { success: false, message: "Missing order information" };
+  }
+
+  const idempotencyKey = `order_created_admin:${order.order_number}`;
+  if (isSMSAlreadySent(idempotencyKey)) {
+    console.log(`[Arkesel SMS] Admin order alert for #${order.order_number} already dispatched. Suppressed duplicate.`);
+    return { success: true, message: "Admin order alert SMS already dispatched." };
+  }
+  markSMSSent(idempotencyKey);
+
   const message = `[Aki Shop Alert] New Order #${order.order_number} from ${order.customer_name} (${order.customer_phone}) for GH₵ ${order.total_amount.toLocaleString()}. Fulfillment: ${order.fulfillment_type || "Delivery"}. Call customer to confirm.`;
 
-  return sendArkeselSMS({
+  const res = await sendArkeselSMS({
     to: DEFAULT_SMS_CONFIG.adminPhone,
     message,
     type: "admin_alert",
   });
+
+  if (!res.success) {
+    sentDeduplicationCache.delete(idempotencyKey);
+  }
+
+  return res;
 }
 
 export async function sendOrderPaidCustomerSMS(order: {
@@ -320,14 +347,31 @@ export async function sendOrderPaidCustomerSMS(order: {
   customer_phone: string;
   total_amount: number;
 }) {
+  if (!order?.order_number || !order?.customer_phone) {
+    return { success: false, message: "Missing order details" };
+  }
+
+  const idempotencyKey = `order_paid_cust:${order.order_number}`;
+  if (isSMSAlreadySent(idempotencyKey)) {
+    console.log(`[Arkesel SMS] Payment confirmation SMS for #${order.order_number} already sent. Suppressed duplicate.`);
+    return { success: true, message: "Payment confirmation SMS already sent (duplicate suppressed)." };
+  }
+  markSMSSent(idempotencyKey);
+
   const firstName = order.customer_name?.split(" ")[0] || "Customer";
   const message = `Hello ${firstName}, your payment for Aki Enterprise order #${order.order_number} (GH₵ ${order.total_amount.toLocaleString()}) has been confirmed! We are packaging your items. Call/WhatsApp: 0551243372.`;
 
-  return sendArkeselSMS({
+  const res = await sendArkeselSMS({
     to: order.customer_phone,
     message,
     type: "payment_confirmed",
   });
+
+  if (!res.success) {
+    sentDeduplicationCache.delete(idempotencyKey);
+  }
+
+  return res;
 }
 
 export async function sendOrderStatusCustomerSMS(
@@ -339,6 +383,17 @@ export async function sendOrderStatusCustomerSMS(
   },
   newStatus: string
 ) {
+  if (!order?.order_number || !order?.customer_phone || !newStatus) {
+    return null;
+  }
+
+  const idempotencyKey = `order_status:${order.order_number}:${newStatus}`;
+  if (isSMSAlreadySent(idempotencyKey)) {
+    console.log(`[Arkesel SMS] Status '${newStatus}' SMS for #${order.order_number} already sent. Suppressed duplicate.`);
+    return { success: true, message: "Status update SMS already sent." };
+  }
+  markSMSSent(idempotencyKey);
+
   const firstName = order.customer_name?.split(" ")[0] || "Customer";
   let message = "";
 
@@ -354,9 +409,15 @@ export async function sendOrderStatusCustomerSMS(
 
   if (!message) return null;
 
-  return sendArkeselSMS({
+  const res = await sendArkeselSMS({
     to: order.customer_phone,
     message,
     type: "status_update",
   });
+
+  if (!res.success) {
+    sentDeduplicationCache.delete(idempotencyKey);
+  }
+
+  return res;
 }

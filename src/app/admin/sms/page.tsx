@@ -17,21 +17,10 @@ import {
   ExternalLink,
 } from "lucide-react";
 
-interface SMSLog {
-  id: string;
-  to: string;
-  message: string;
-  type: string;
-  status: string;
-  response?: string;
-  timestamp: string;
-}
-
 export default function AdminSMSPage() {
   const [balance, setBalance] = useState<string | number>("Checking...");
   const [senderId, setSenderId] = useState("AkiaduniVen");
   const [senderIdStatus, setSenderIdStatus] = useState("approved");
-  const [recentLogs, setRecentLogs] = useState<SMSLog[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingBalance, setIsCheckingBalance] = useState(false);
 
@@ -56,7 +45,6 @@ export default function AdminSMSPage() {
         setBalance(data.balance || "Active");
         if (data.senderId) setSenderId(data.senderId);
         if (data.senderIdStatus) setSenderIdStatus(data.senderIdStatus);
-        if (Array.isArray(data.recentLogs)) setRecentLogs(data.recentLogs);
       }
     } catch (err) {
       console.error("SMS status fetch error:", err);
@@ -422,68 +410,84 @@ export default function AdminSMSPage() {
         </div>
       </div>
 
-      {/* SMS Audit Log Table */}
-      <div className="bg-slate-950 rounded-2xl border border-slate-800 overflow-hidden shadow-xl">
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-          <h3 className="font-bold text-sm text-white flex items-center gap-2">
-            <Clock className="w-4 h-4 text-orange-400" />
-            <span>Recent SMS Activity Log</span>
-          </h3>
-          <span className="text-xs text-gray-400">{recentLogs.length} events logged</span>
+      {/* Arkesel Delivery Reports & Gateway Status */}
+      <div className="bg-slate-950 rounded-2xl border border-slate-800 p-6 shadow-xl space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-orange-500/15 text-orange-400 flex items-center justify-center border border-orange-500/30">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-white flex items-center gap-2">
+                <span>Official Arkesel Live Delivery Reports &amp; Network Analytics</span>
+              </h3>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Real-time network delivery receipts (MTN, Telecel, AT Ghana) are managed directly on the Arkesel Gateway to eliminate database bloat.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <a
+              href="https://sms.arkesel.com/sms/reports"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs shadow-lg shadow-orange-950 transition cursor-pointer"
+            >
+              <span>Open Arkesel Delivery Reports</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <a
+              href="https://sms.arkesel.com/sms/purchase"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-gray-200 border border-slate-700 font-semibold text-xs transition cursor-pointer"
+            >
+              <span>Buy SMS Credits</span>
+              <ExternalLink className="w-3.5 h-3.5 text-gray-400" />
+            </a>
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900/90 text-gray-400 font-semibold border-b border-slate-800 uppercase tracking-wider text-[10px]">
-              <tr>
-                <th className="py-3 px-4">Recipient</th>
-                <th className="py-3 px-4">Message Content</th>
-                <th className="py-3 px-4 text-center">Type</th>
-                <th className="py-3 px-4 text-center">Status</th>
-                <th className="py-3 px-4 text-right">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {recentLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="text-center py-8 text-gray-500">
-                    No SMS messages dispatched yet.
-                  </td>
-                </tr>
-              ) : (
-                recentLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-900/50 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-white">{log.to}</td>
-                    <td className="py-3 px-4 text-gray-300 max-w-md truncate">{log.message}</td>
-                    <td className="py-3 px-4 text-center">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase bg-slate-800 text-gray-300">
-                        {log.type.replace(/_/g, " ")}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          log.status === "sent" || log.status === "delivered"
-                            ? "bg-emerald-500/20 text-emerald-400"
-                            : log.status === "pending_sender_id"
-                            ? "bg-amber-500/20 text-amber-400"
-                            : "bg-red-500/20 text-red-400"
-                        }`}
-                      >
-                        {log.status.replace(/_/g, " ")}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right text-gray-400 font-mono text-[11px]">
-                      {new Date(log.timestamp).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+          <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800/80">
+            <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1">
+              Duplicate Protection Engine
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span className="font-bold text-sm text-white">Active (1 SMS Per Order)</span>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1">
+              Strict 24-hr deduplication guarantees each payment &amp; order SMS is only dispatched once, preventing bundle wastage.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800/80">
+            <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1">
+              Active Sender ID
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span className="font-bold text-sm text-white">{senderId}</span>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1">
+              Approved on Ghana telecommunication networks (MTN, Telecel &amp; AT) for direct inbox delivery.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800/80">
+            <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1">
+              Available Credits
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-orange-400" />
+              <span className="font-bold text-sm text-white">{balance} Units</span>
+            </div>
+            <p className="text-[11px] text-gray-400 mt-1">
+              Live Arkesel account balance. Click Check Balance above anytime to pull latest balance.
+            </p>
+          </div>
         </div>
       </div>
     </div>
