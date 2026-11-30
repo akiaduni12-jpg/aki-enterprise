@@ -171,9 +171,15 @@ export async function POST(request: NextRequest) {
               reference: paystackRef,
               is_simulation: false,
             };
+          } else if (paystackSecret?.startsWith("sk_live_")) {
+            console.error("[Orders API] Paystack live initialization error:", paystackJson.message);
+            return NextResponse.json(
+              { error: paystackJson.message || "Failed to initialize Paystack checkout. Please verify your phone number and try again." },
+              { status: 400 }
+            );
           } else {
             console.warn("[Orders API] Paystack init response notice:", paystackJson.message);
-            // Fallback simulation link if Paystack rejects test parameter
+            // Fallback simulation link if in test environment
             paystackData = {
               authorization_url: `${callbackBase}/checkout/verify?reference=${paystackRef}&order=${orderNumber}&simulated=true`,
               reference: paystackRef,
@@ -183,6 +189,12 @@ export async function POST(request: NextRequest) {
           }
         } catch (paystackErr: any) {
           console.error("[Orders API] Paystack call error:", paystackErr.message);
+          if (paystackSecret?.startsWith("sk_live_")) {
+            return NextResponse.json(
+              { error: "Payment gateway network error. Please try again in a few moments." },
+              { status: 502 }
+            );
+          }
           paystackData = {
             authorization_url: `${callbackBase}/checkout/verify?reference=${paystackRef}&order=${orderNumber}&simulated=true`,
             reference: paystackRef,

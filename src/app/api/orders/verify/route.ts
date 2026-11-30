@@ -17,18 +17,21 @@ export async function GET(request: NextRequest) {
     }
 
     const paystackSecret = process.env.PAYSTACK_SECRET_KEY;
+    const isLiveKey = paystackSecret?.startsWith("sk_live_");
+    const isRealKey = !!paystackSecret && !paystackSecret.includes("placeholder");
+
     let paymentVerified = false;
     let paymentDetails: any = {
       reference,
-      status: "success",
+      status: "pending",
       channel: "mobile_money",
       amount: 0,
       paid_at: new Date().toISOString(),
-      gateway_response: "Approved",
+      gateway_response: "Pending verification",
     };
 
     // If real secret key is configured and not in simulated mode, call Paystack Verify
-    if (paystackSecret && !paystackSecret.includes("placeholder") && !simulated) {
+    if (isRealKey && !simulated) {
       try {
         const verifyRes = await fetch(
           `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
@@ -55,20 +58,19 @@ export async function GET(request: NextRequest) {
           };
         } else {
           console.warn("[Orders Verify] Paystack verify response:", verifyJson.message || verifyJson.data?.status);
-          // If transaction is still pending or was simulated in test
-          if (simulated || reference.startsWith("ref_aki_")) {
-            paymentVerified = true;
-          }
+          paymentVerified = false;
+          paymentDetails.status = verifyJson.data?.status || "failed";
+          paymentDetails.gateway_response = verifyJson.message || verifyJson.data?.gateway_response || "Payment not completed";
         }
       } catch (err: any) {
         console.error("[Orders Verify] Error calling Paystack verify:", err.message);
-        if (reference.startsWith("ref_aki_")) {
-          paymentVerified = true;
-        }
+        paymentVerified = false;
       }
-    } else {
-      // Test sandbox verification
+    } else if (simulated && !isLiveKey) {
+      // Local development test sandbox verification only when not on live keys
       paymentVerified = true;
+      paymentDetails.status = "success";
+      paymentDetails.gateway_response = "Simulated Approval";
     }
 
     // Update order in Supabase
