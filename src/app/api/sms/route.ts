@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
       success: true,
       balance: balanceResult.balance,
       senderId: DEFAULT_SMS_CONFIG.senderId,
-      senderIdStatus: "pending_approval", // Noted by user: pending network approval on Arkesel
+      senderIdStatus: "approved",
       adminPhone: DEFAULT_SMS_CONFIG.adminPhone,
       config: DEFAULT_SMS_CONFIG,
       recentLogs: logs,

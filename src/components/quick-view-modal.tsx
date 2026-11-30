@@ -285,8 +285,8 @@ export function QuickViewModal({ product, isOpen, onClose }: QuickViewModalProps
                 <button
                   type="button"
                   onClick={handleAddToCart}
-                  disabled={selectedVariant.stock_quantity === 0}
-                  className={`flex-1 py-3 px-5 rounded-xl font-bold text-xs shadow-md transition-all duration-300 flex items-center justify-center gap-2 active:scale-95 ${
+                  disabled={Boolean(selectedVariant && selectedVariant.stock_quantity !== undefined && Number(selectedVariant.stock_quantity) <= 0)}
+                  className={`flex-1 py-3 px-5 rounded-xl font-bold text-xs shadow-md transition-all duration-300 flex items-center justify-center gap-2 active:scale-95 touch-manipulation cursor-pointer ${
                     isAdded
                       ? "bg-emerald-600 text-white"
                       : "bg-[#F26A00] hover:bg-[#d95e00] text-white shadow-orange-600/30"

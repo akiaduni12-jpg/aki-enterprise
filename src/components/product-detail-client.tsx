@@ -51,6 +51,12 @@ export function ProductDetailClient({
     selectedVariant.battery_health!.trim().toLowerCase() !== "none" &&
     selectedVariant.condition !== "brand_new";
   const [isLiked, setIsLiked] = useState(false);
+  const isOutOfStock = Boolean(
+    selectedVariant &&
+    selectedVariant.stock_quantity !== undefined &&
+    selectedVariant.stock_quantity !== null &&
+    Number(selectedVariant.stock_quantity) <= 0
+  );
 
   // Sync latest product images & details from catalog store
   React.useEffect(() => {
@@ -396,11 +402,12 @@ export function ProductDetailClient({
                 </div>
 
                 <button
+                  type="button"
                   onClick={handleAddToCart}
-                  disabled={selectedVariant.stock_quantity === 0}
-                  className="flex-1 py-3 px-6 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:bg-gray-300 text-white font-bold text-sm shadow-md transition active:scale-98 cursor-pointer"
+                  disabled={isOutOfStock}
+                  className="flex-1 py-3 px-6 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:bg-gray-300 text-white font-bold text-sm shadow-md transition active:scale-98 cursor-pointer touch-manipulation"
                 >
-                  {selectedVariant.stock_quantity > 0 ? "Add to Cart" : "Currently Out of Stock"}
+                  {!isOutOfStock ? "Add to Cart" : "Currently Out of Stock"}
                 </button>
 
                 {/* Desktop Wishlist Favorite Button */}
@@ -528,12 +535,12 @@ export function ProductDetailClient({
       )}
 
       {/* Mobile Fixed Bottom Sticky Action Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-100 p-2.5 px-3.5 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] flex items-center gap-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] animate-in slide-in-from-bottom-4 duration-300">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur-md border-t border-gray-100 p-2.5 px-3.5 shadow-[0_-4px_25px_rgba(0,0,0,0.08)] flex items-center gap-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))] animate-in slide-in-from-bottom-4 duration-300">
         <a
           href={whatsAppUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="relative p-3 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 hover:bg-emerald-100 flex items-center justify-center shrink-0 transition shadow-xs active:scale-90"
+          className="relative p-3 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 hover:bg-emerald-100 flex items-center justify-center shrink-0 transition shadow-xs active:scale-90 touch-manipulation cursor-pointer"
           title="Chat on WhatsApp"
           aria-label="Chat with Aki Enterprise on WhatsApp"
         >
@@ -542,18 +549,20 @@ export function ProductDetailClient({
         </a>
 
         <button
+          type="button"
           onClick={handleAddToCart}
-          disabled={selectedVariant.stock_quantity === 0}
-          className="flex-1 py-3 px-3 rounded-full bg-[#F26A00] hover:bg-[#d95e00] text-white font-black text-xs shadow-md shadow-orange-600/30 flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50"
+          disabled={isOutOfStock}
+          className="flex-1 py-3 px-3 rounded-full bg-[#F26A00] hover:bg-[#d95e00] text-white font-black text-xs shadow-md shadow-orange-600/30 flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 touch-manipulation cursor-pointer"
         >
           <ShoppingBag className="w-4 h-4" />
-          <span>Add to Cart</span>
+          <span>{isOutOfStock ? "Out of Stock" : "Add to Cart"}</span>
         </button>
 
         <button
+          type="button"
           onClick={handleBuyNow}
-          disabled={selectedVariant.stock_quantity === 0}
-          className="flex-1 py-3 px-3 rounded-full bg-[#171717] hover:bg-black text-white font-black text-xs shadow-md transition active:scale-95 disabled:opacity-50"
+          disabled={isOutOfStock}
+          className="flex-1 py-3 px-3 rounded-full bg-[#171717] hover:bg-black text-white font-black text-xs shadow-md transition active:scale-95 disabled:opacity-50 touch-manipulation cursor-pointer"
         >
           Buy Now
         </button>

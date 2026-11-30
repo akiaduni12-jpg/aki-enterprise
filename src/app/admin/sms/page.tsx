@@ -29,8 +29,8 @@ interface SMSLog {
 
 export default function AdminSMSPage() {
   const [balance, setBalance] = useState<string | number>("Checking...");
-  const [senderId, setSenderId] = useState("AKI SHOP");
-  const [senderIdStatus, setSenderIdStatus] = useState("pending_approval");
+  const [senderId, setSenderId] = useState("AkiaduniVen");
+  const [senderIdStatus, setSenderIdStatus] = useState("approved");
   const [recentLogs, setRecentLogs] = useState<SMSLog[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingBalance, setIsCheckingBalance] = useState(false);

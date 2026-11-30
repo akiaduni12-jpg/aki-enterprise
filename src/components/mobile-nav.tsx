@@ -28,8 +28,8 @@ export function MobileNavBar() {
     prevCountRef.current = itemCount;
   }, [itemCount]);
 
-  // Hide on admin routes
-  if (pathname?.startsWith("/admin")) {
+  // Hide on admin routes and product detail pages (which have their own dedicated sticky Add to Cart bar)
+  if (pathname?.startsWith("/admin") || pathname?.startsWith("/product/")) {
     return null;
   }
 

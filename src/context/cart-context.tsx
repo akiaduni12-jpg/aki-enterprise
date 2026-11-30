@@ -44,6 +44,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [cart, isLoaded]);
 
   const addToCart = (product: Product, variant: ProductVariant, quantity: number = 1) => {
+    if (!product || !variant) return;
+    const rawStock = Number(variant.stock_quantity);
+    const maxStock = isNaN(rawStock) || rawStock <= 0 ? 99 : rawStock;
+    const safeQty = Math.max(1, Math.min(Number(quantity) || 1, maxStock));
+
     setCart((prevCart) => {
       const existingIndex = prevCart.findIndex(
         (item) => item.variant_id === variant.id
@@ -51,13 +56,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
       if (existingIndex > -1) {
         const updated = [...prevCart];
-        const newQty = updated[existingIndex].quantity + quantity;
-        // Check stock constraint
-        if (newQty <= variant.stock_quantity) {
-          updated[existingIndex].quantity = newQty;
-        } else {
-          updated[existingIndex].quantity = variant.stock_quantity;
-        }
+        const currentQty = Number(updated[existingIndex].quantity) || 1;
+        const newQty = currentQty + safeQty;
+        updated[existingIndex].quantity = Math.min(newQty, maxStock);
         return updated;
       } else {
         return [
@@ -66,7 +67,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             variant_id: variant.id,
             product,
             selected_variant: variant,
-            quantity: Math.min(quantity, variant.stock_quantity),
+            quantity: safeQty,
           },
         ];
       }

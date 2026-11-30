@@ -106,7 +106,16 @@ export default function HomePage() {
   };
 
   const handleQuickAdd = (product: any, variant?: any) => {
-    const targetVariant = variant || product.variants[0];
+    if (!product) return;
+    const targetVariant =
+      variant ||
+      product.variants?.[0] || {
+        id: `${product.id}-default`,
+        title: product.title,
+        price: product.price || product.base_price,
+        stock_quantity: 99,
+        condition: "brand_new",
+      };
     addToCart(product, targetVariant);
     setAddedToast(product.title);
     setTimeout(() => setAddedToast(null), 2500);

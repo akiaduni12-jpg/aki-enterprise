@@ -43,8 +43,14 @@ export function ProductCard({ product }: ProductCardProps) {
     setTimeout(() => setIsJustAdded(false), 1200);
   };
 
-  // Use first variant by default
-  const defaultVariant = product.variants[0];
+  // Use first variant by default with fallback
+  const defaultVariant = product.variants?.[0] || {
+    id: `${product.id}-default`,
+    title: product.title,
+    price: product.base_price,
+    stock_quantity: 99,
+    condition: "brand_new" as const,
+  };
   const conditionBadge = defaultVariant ? getConditionBadge(defaultVariant.condition) : null;
   const hasBatteryHealth =
     Boolean(defaultVariant?.battery_health && defaultVariant.battery_health.trim()) &&
@@ -176,8 +182,9 @@ export function ProductCard({ product }: ProductCardProps) {
             </div>
 
             <button
+              type="button"
               onClick={handleQuickAdd}
-              className={`w-9 h-9 rounded-xl font-bold text-xs shadow-xs active:scale-90 transition-all duration-300 flex items-center justify-center shrink-0 cursor-pointer ${
+              className={`w-9 h-9 rounded-xl font-bold text-xs shadow-xs active:scale-90 transition-all duration-300 flex items-center justify-center shrink-0 cursor-pointer touch-manipulation ${
                 isJustAdded
                   ? "bg-emerald-600 text-white scale-105"
                   : "bg-[#F26A00] hover:bg-[#d95e00] text-white"

@@ -24,8 +24,8 @@ export interface SMSLogEntry {
 }
 
 export const DEFAULT_SMS_CONFIG: SMSConfig = {
-  apiKey: process.env.ARKESEL_SMS_API_KEY || "",
-  senderId: process.env.ARKESEL_SENDER_ID || "AKI SHOP",
+  apiKey: process.env.ARKESEL_SMS_API_KEY || "GcuH0Y5x7FyxsxmyJmT3iAv6Vkr65MNv3xph0mKR",
+  senderId: process.env.ARKESEL_SENDER_ID || "AkiaduniVen",
   adminPhone: process.env.ARKESEL_ADMIN_PHONE || "0551243372",
   notifyCustomerOnOrder: true,
   notifyCustomerOnPayment: true,
