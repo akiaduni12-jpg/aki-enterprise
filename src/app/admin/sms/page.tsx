@@ -194,10 +194,21 @@ export default function AdminSMSPage() {
           </div>
           <div className="text-xl font-black text-white mt-1 font-mono">{senderId}</div>
           <div className="mt-1 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span className="text-[10px] font-semibold text-amber-300">
-              Pending Network Approval
-            </span>
+            {senderIdStatus === "approved" ? (
+              <>
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span className="text-[10px] font-bold text-emerald-400 flex items-center gap-1">
+                  Approved &amp; Live
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                <span className="text-[10px] font-semibold text-amber-300">
+                  Pending Network Approval
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -389,12 +400,24 @@ export default function AdminSMSPage() {
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 space-y-1">
-              <span className="font-bold block">Sender ID Network Notice:</span>
-              <p className="text-[11px] text-amber-200/80 leading-relaxed">
-                Sender ID <strong className="text-white">&quot;AKI SHOP&quot;</strong> is currently submitted for approval on Arkesel. Messages sent during approval will deliver with Arkesel default channel. Once approved by Ghana telcos (MTN, Telecel, AT), it will automatically deliver with &quot;AKI SHOP&quot;.
-              </p>
-            </div>
+            {senderIdStatus === "approved" ? (
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 space-y-1">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <span>Sender ID Live &amp; Approved:</span>
+                </div>
+                <p className="text-[11px] text-emerald-200/90 leading-relaxed">
+                  Sender ID <strong className="text-white">&quot;{senderId}&quot;</strong> is fully approved and active on Arkesel. All customer order alerts, tracking SMS, and MoMo confirmations deliver directly under <strong>{senderId}</strong>.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 space-y-1">
+                <span className="font-bold block">Sender ID Network Notice:</span>
+                <p className="text-[11px] text-amber-200/80 leading-relaxed">
+                  Sender ID <strong className="text-white">&quot;{senderId}&quot;</strong> is currently submitted for approval on Arkesel.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>
