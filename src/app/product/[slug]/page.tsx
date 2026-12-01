@@ -6,6 +6,9 @@ import { ProductDetailClient } from "@/components/product-detail-client";
 import { Product } from "@/types/ecommerce";
 import type { Metadata } from "next";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 interface Props {
   params: Promise<{ slug: string }>;
 }

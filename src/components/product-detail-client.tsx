@@ -9,7 +9,7 @@ import { useCart } from "@/context/cart-context";
 import { ProductReviews } from "@/components/product-reviews";
 import { ProductCard } from "@/components/product-card";
 import { toggleWishlist, isItemInWishlist } from "@/lib/customer-store";
-import { getStoredProducts } from "@/lib/catalog-store";
+import { getStoredProducts, syncCatalogFromCloud } from "@/lib/catalog-store";
 import {
   ShieldCheck,
   Truck,
@@ -34,9 +34,22 @@ export function ProductDetailClient({
   product: Product;
   relatedProducts?: Product[];
 }) {
+  const getFallbackVariant = (p: Product): ProductVariant =>
+    p.variants?.[0] || {
+      id: `${p.id}-default`,
+      product_id: p.id,
+      sku: `${p.slug}-DEFAULT`,
+      condition: "brand_new",
+      color: "Default",
+      color_hex: "#171717",
+      warranty_months: 12,
+      price: p.base_price,
+      stock_quantity: 5,
+    };
+
   const [currentProduct, setCurrentProduct] = useState<Product>(product);
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant>(
-    product.variants[0]
+    getFallbackVariant(product)
   );
   const [selectedImage, setSelectedImage] = useState<string>(
     product.images[0] || ""
@@ -58,50 +71,72 @@ export function ProductDetailClient({
     Number(selectedVariant.stock_quantity) <= 0
   );
 
-  // Sync latest product images & details from catalog store
+  // Sync latest product price, variants, images & details from catalog store & cloud
   React.useEffect(() => {
     const syncCurrentProduct = () => {
       const stored = getStoredProducts();
       const match = stored.find((p) => p.id === product.id || p.slug === product.slug);
       if (match) {
         setCurrentProduct(match);
-        if (match.images && match.images.length > 0 && !match.images.includes(selectedImage)) {
-          setSelectedImage(match.images[0]);
-        }
+        setSelectedVariant((prev) => {
+          const variants = match.variants || [];
+          if (variants.length === 0) return getFallbackVariant(match);
+          const sameVariant =
+            variants.find((v) => v.id === prev.id || (v.sku && v.sku === prev.sku)) ||
+            variants.find(
+              (v) =>
+                v.storage === prev.storage &&
+                v.color?.toLowerCase() === prev.color?.toLowerCase()
+            ) ||
+            variants[0];
+          return sameVariant;
+        });
+        setSelectedImage((prevImg) => {
+          if (match.images && match.images.length > 0 && !match.images.includes(prevImg)) {
+            return match.images[0];
+          }
+          return prevImg;
+        });
       }
     };
+
     syncCurrentProduct();
+    syncCatalogFromCloud(true).then(() => syncCurrentProduct());
     window.addEventListener("catalog_updated", syncCurrentProduct);
-    return () => window.removeEventListener("catalog_updated", syncCurrentProduct);
-  }, [product.id, product.slug, selectedImage]);
+    window.addEventListener("storage", syncCurrentProduct);
+    return () => {
+      window.removeEventListener("catalog_updated", syncCurrentProduct);
+      window.removeEventListener("storage", syncCurrentProduct);
+    };
+  }, [product.id, product.slug]);
 
   // Available unique storages for this product
   const availableStorages = Array.from(
-    new Set(product.variants.map((v) => v.storage).filter(Boolean))
+    new Set((currentProduct.variants || []).map((v) => v.storage).filter(Boolean))
   ) as string[];
 
   // Available unique colors for this product
   const availableColors = Array.from(
-    new Set(product.variants.map((v) => v.color).filter(Boolean))
+    new Set((currentProduct.variants || []).map((v) => v.color).filter(Boolean))
   ) as string[];
 
   React.useEffect(() => {
-    setIsLiked(isItemInWishlist(product.id));
-    const handleUpdate = () => setIsLiked(isItemInWishlist(product.id));
+    setIsLiked(isItemInWishlist(currentProduct.id));
+    const handleUpdate = () => setIsLiked(isItemInWishlist(currentProduct.id));
     window.addEventListener("wishlist_updated", handleUpdate);
     return () => window.removeEventListener("wishlist_updated", handleUpdate);
-  }, [product.id]);
+  }, [currentProduct.id]);
 
   const handleSelectStorage = (opt: string) => {
     // 1. Find variant matching both this storage and the current color
-    let matched = product.variants.find(
+    let matched = (currentProduct.variants || []).find(
       (v) =>
         v.storage === opt &&
         v.color?.toLowerCase() === selectedVariant.color?.toLowerCase()
     );
     // 2. If no exact color match, find any variant with this storage
     if (!matched) {
-      matched = product.variants.find((v) => v.storage === opt);
+      matched = (currentProduct.variants || []).find((v) => v.storage === opt);
     }
     if (matched) {
       setSelectedVariant(matched);
@@ -111,14 +146,14 @@ export function ProductDetailClient({
 
   const handleSelectColor = (colorName: string) => {
     // 1. Find variant matching both this color and the current storage
-    let matched = product.variants.find(
+    let matched = (currentProduct.variants || []).find(
       (v) =>
         v.color?.toLowerCase() === colorName.toLowerCase() &&
         v.storage === selectedVariant.storage
     );
     // 2. If not, find any variant with this color
     if (!matched) {
-      matched = product.variants.find(
+      matched = (currentProduct.variants || []).find(
         (v) => v.color?.toLowerCase() === colorName.toLowerCase()
       );
     }
@@ -129,17 +164,17 @@ export function ProductDetailClient({
   };
 
   const handleAddToCart = () => {
-    addToCart(product, selectedVariant, quantity);
+    addToCart(currentProduct, selectedVariant, quantity);
   };
 
   const handleBuyNow = () => {
-    addToCart(product, selectedVariant, quantity);
+    addToCart(currentProduct, selectedVariant, quantity);
     window.location.href = "/checkout";
   };
 
-  const shareText = `Check out the ${product.title} (${selectedVariant.storage || ""} ${selectedVariant.color}) at Aki Enterprise for ${formatGHS(selectedVariant.price)}!`;
+  const shareText = `Check out the ${currentProduct.title} (${selectedVariant.storage || ""} ${selectedVariant.color}) at Aki Enterprise for ${formatGHS(selectedVariant.price)}!`;
 
-  const whatsAppMessage = `Hello Aki Enterprise, I want to inquire about: *${currentProduct.title}* (${selectedVariant.storage || ""} ${selectedVariant.color || ""} - ${selectedVariant.condition === "uk_used" ? "UK Used Grade A" : "Brand New Sealed"}, Price: ${formatGHS(selectedVariant.price)}). Is this currently in stock for delivery? Link: https://aki-enterprise.vercel.app/product/${currentProduct.slug}`;
+  const whatsAppMessage = `Hello Aki Enterprise, I want to inquire about: *${currentProduct.title}* (${selectedVariant.storage || ""} ${selectedVariant.color || ""} - ${selectedVariant.condition === "uk_used" ? "UK Used Grade A" : "Brand New Sealed"}, Price: ${formatGHS(selectedVariant.price)}). Is this currently in stock for delivery? Link: https://akiaduniventures.com/product/${currentProduct.slug}`;
   const whatsAppUrl = `https://wa.me/233551243372?text=${encodeURIComponent(whatsAppMessage)}`;
 
   return (
@@ -154,12 +189,12 @@ export function ProductDetailClient({
         </Link>
 
         <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-          {product.brand_name}
+          {currentProduct.brand_name}
         </span>
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => toggleWishlist(product.id)}
+            onClick={() => toggleWishlist(currentProduct.id)}
             className="p-1.5 rounded-full hover:bg-gray-100 text-gray-600 transition"
             aria-label="Wishlist"
           >
@@ -169,7 +204,7 @@ export function ProductDetailClient({
             onClick={() => {
               if (navigator.share) {
                 navigator.share({
-                  title: product.title,
+                  title: currentProduct.title,
                   text: shareText,
                   url: window.location.href,
                 });
@@ -192,11 +227,11 @@ export function ProductDetailClient({
         <span>/</span>
         <Link href="/products" className="hover:text-orange-600">Catalog</Link>
         <span>/</span>
-        <Link href={`/products?category=${product.category_slug}`} className="hover:text-orange-600">
-          {product.category_name}
+        <Link href={`/products?category=${currentProduct.category_slug}`} className="hover:text-orange-600">
+          {currentProduct.category_name}
         </Link>
         <span>/</span>
-        <span className="text-gray-900 font-medium truncate">{product.title}</span>
+        <span className="text-gray-900 font-medium truncate">{currentProduct.title}</span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
@@ -205,7 +240,7 @@ export function ProductDetailClient({
           <div className="relative aspect-4/3 w-full rounded-3xl overflow-hidden bg-white border border-gray-100 shadow-xs">
             <Image
               src={selectedImage}
-              alt={product.title}
+              alt={currentProduct.title}
               fill
               sizes="(max-width: 1024px) 100vw, 60vw"
               className="object-cover"
@@ -248,10 +283,10 @@ export function ProductDetailClient({
           <div className="bg-white p-5 sm:p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
             <div>
               <span className="text-xs font-semibold text-orange-600 uppercase tracking-wider">
-                {product.brand_name}
+                {currentProduct.brand_name}
               </span>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 mt-0.5">
-                {product.title}
+                {currentProduct.title}
               </h1>
 
               {/* Star Rating (Screen 4 Match) */}
@@ -337,7 +372,7 @@ export function ProductDetailClient({
                   {availableColors.map((colorName) => {
                     const isSelected =
                       selectedVariant.color?.toLowerCase() === colorName.toLowerCase();
-                    const variantForColor = product.variants.find(
+                    const variantForColor = (currentProduct.variants || []).find(
                       (v) => v.color?.toLowerCase() === colorName.toLowerCase()
                     );
                     const colorHex =
@@ -412,7 +447,7 @@ export function ProductDetailClient({
 
                 {/* Desktop Wishlist Favorite Button */}
                 <button
-                  onClick={() => toggleWishlist(product.id)}
+                  onClick={() => toggleWishlist(currentProduct.id)}
                   className={`p-3 rounded-xl border transition-all duration-200 active:scale-90 flex items-center justify-center cursor-pointer ${
                     isLiked
                       ? "border-red-200 bg-red-50 text-red-500"
@@ -467,14 +502,14 @@ export function ProductDetailClient({
       <div className="mt-8 bg-white p-6 sm:p-8 rounded-3xl border border-gray-100 shadow-xs space-y-6">
         <div>
           <h3 className="font-bold text-base text-slate-900 mb-2">Product Overview</h3>
-          <p className="text-sm text-gray-600 leading-relaxed">{product.description}</p>
+          <p className="text-sm text-gray-600 leading-relaxed">{currentProduct.description}</p>
         </div>
 
-        {product.features.length > 0 && (
+        {currentProduct.features.length > 0 && (
           <div>
             <h4 className="font-bold text-sm text-slate-900 mb-3">Key Highlights</h4>
             <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {product.features.map((feat, index) => (
+              {currentProduct.features.map((feat, index) => (
                 <li key={index} className="flex items-start gap-2 text-xs sm:text-sm text-gray-700">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <span>{feat}</span>
@@ -485,11 +520,11 @@ export function ProductDetailClient({
         )}
 
         {/* Specifications Table */}
-        {Object.keys(product.specs).length > 0 && (
+        {Object.keys(currentProduct.specs || {}).length > 0 && (
           <div>
             <h4 className="font-bold text-sm text-slate-900 mb-3">Technical Specifications</h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 divide-y md:divide-y-0 divide-gray-100 text-xs sm:text-sm">
-              {Object.entries(product.specs).map(([key, val]) => (
+              {Object.entries(currentProduct.specs || {}).map(([key, val]) => (
                 <div key={key} className="py-2.5 flex justify-between border-b border-gray-100">
                   <span className="text-gray-500 font-medium">{key.replace(/_/g, " ")}</span>
                   <span className="text-gray-900 font-semibold text-right">{val}</span>
@@ -502,7 +537,7 @@ export function ProductDetailClient({
 
       {/* Customer Product Reviews Section */}
       <div className="mt-12">
-        <ProductReviews product={product} />
+        <ProductReviews product={currentProduct} />
       </div>
 
       {/* Recommended / You May Also Like Section */}

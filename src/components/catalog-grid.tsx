@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Product } from "@/types/ecommerce";
 import { ProductCard } from "@/components/product-card";
-import { getStoredProducts } from "@/lib/catalog-store";
+import { getStoredProducts, syncCatalogFromCloud } from "@/lib/catalog-store";
 import Link from "next/link";
 
 interface CatalogGridProps {
@@ -79,8 +79,13 @@ export function CatalogGrid({
     };
 
     syncProducts();
+    syncCatalogFromCloud(true).then(() => syncProducts());
     window.addEventListener("catalog_updated", syncProducts);
-    return () => window.removeEventListener("catalog_updated", syncProducts);
+    window.addEventListener("storage", syncProducts);
+    return () => {
+      window.removeEventListener("catalog_updated", syncProducts);
+      window.removeEventListener("storage", syncProducts);
+    };
   }, [category, brand, condition, search, featured, best_seller]);
 
   if (products.length === 0) {

@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getServiceSupabase, isSupabaseConfigured } from "@/lib/supabase";
 import { PRODUCTS } from "@/lib/mock-data";
 import { Product } from "@/types/ecommerce";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const NO_CACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
+
 export async function GET() {
   try {
     if (!isSupabaseConfigured) {
-      return NextResponse.json({ success: true, products: PRODUCTS, localOnly: true });
+      return NextResponse.json(
+        { success: true, products: PRODUCTS, localOnly: true },
+        { headers: NO_CACHE_HEADERS }
+      );
     }
 
     const client = getServiceSupabase();
@@ -22,7 +37,10 @@ export async function GET() {
       .order("created_at", { ascending: false });
 
     if (error || !dbProducts || dbProducts.length === 0) {
-      return NextResponse.json({ success: true, products: PRODUCTS, fallback: true });
+      return NextResponse.json(
+        { success: true, products: PRODUCTS, fallback: true },
+        { headers: NO_CACHE_HEADERS }
+      );
     }
 
     const formatted: Product[] = dbProducts.map((p: any) => ({
@@ -56,14 +74,23 @@ export async function GET() {
         warranty_months: Number(v.warranty_months) || 12,
         price: Number(v.price) || Number(p.base_price) || 0,
         original_price: v.original_price ? Number(v.original_price) : undefined,
-        stock_quantity: Number(v.stock_quantity) || 5,
+        stock_quantity:
+          v.stock_quantity !== undefined && v.stock_quantity !== null
+            ? Number(v.stock_quantity)
+            : 5,
       })),
     }));
 
-    return NextResponse.json({ success: true, products: formatted });
+    return NextResponse.json(
+      { success: true, products: formatted },
+      { headers: NO_CACHE_HEADERS }
+    );
   } catch (err: any) {
     console.error("[API Products GET] error:", err);
-    return NextResponse.json({ success: true, products: PRODUCTS, error: err.message });
+    return NextResponse.json(
+      { success: true, products: PRODUCTS, error: err.message },
+      { headers: NO_CACHE_HEADERS }
+    );
   }
 }
 
@@ -82,6 +109,33 @@ export async function POST(req: NextRequest) {
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/(^-|-$)+/g, "");
 
+    // Resolve category_id and brand_id safely as valid UUIDs
+    let resolvedCategoryId: string | undefined =
+      productData.category_id && UUID_REGEX.test(productData.category_id)
+        ? productData.category_id
+        : undefined;
+    if (!resolvedCategoryId && productData.category_slug) {
+      const { data: catData } = await client
+        .from("categories")
+        .select("id")
+        .eq("slug", productData.category_slug)
+        .maybeSingle();
+      if (catData?.id) resolvedCategoryId = catData.id;
+    }
+
+    let resolvedBrandId: string | undefined =
+      productData.brand_id && UUID_REGEX.test(productData.brand_id)
+        ? productData.brand_id
+        : undefined;
+    if (!resolvedBrandId && productData.brand_name) {
+      const { data: brData } = await client
+        .from("brands")
+        .select("id")
+        .eq("name", productData.brand_name)
+        .maybeSingle();
+      if (brData?.id) resolvedBrandId = brData.id;
+    }
+
     // 1. Upsert product
     const { data: insertedProduct, error: pError } = await client
       .from("products")
@@ -97,8 +151,8 @@ export async function POST(req: NextRequest) {
           featured: Boolean(productData.featured),
           best_seller: Boolean(productData.best_seller),
           new_arrival: Boolean(productData.new_arrival),
-          category_id: productData.category_id || undefined,
-          brand_id: productData.brand_id || undefined,
+          category_id: resolvedCategoryId,
+          brand_id: resolvedBrandId,
           is_active: true,
           updated_at: new Date().toISOString(),
         },
@@ -117,20 +171,32 @@ export async function POST(req: NextRequest) {
         product_id: insertedProduct.id,
         sku: v.sku || `${slug}-${Date.now()}`,
         condition: v.condition || "brand_new",
-        storage: v.storage,
-        ram: v.ram,
+        storage: v.storage || null,
+        ram: v.ram || null,
         color: v.color || "Default",
         color_hex: v.color_hex || "#171717",
-        battery_health: v.battery_health,
+        battery_health: v.battery_health || null,
         warranty_months: Number(v.warranty_months) || 12,
         price: Number(v.price) || Number(productData.base_price) || 0,
         original_price: v.original_price ? Number(v.original_price) : null,
-        stock_quantity: Number(v.stock_quantity) || 5,
+        stock_quantity:
+          v.stock_quantity !== undefined && v.stock_quantity !== null
+            ? Number(v.stock_quantity)
+            : 5,
         updated_at: new Date().toISOString(),
       }));
 
-      await client.from("product_variants").upsert(variantPayloads, { onConflict: "sku" });
+      const { error: varErr } = await client
+        .from("product_variants")
+        .upsert(variantPayloads, { onConflict: "sku" });
+      if (varErr) {
+        console.error("[API Products POST] Variant upsert error:", varErr);
+      }
     }
+
+    revalidatePath("/", "layout");
+    revalidatePath("/products");
+    if (insertedProduct.slug) revalidatePath(`/product/${insertedProduct.slug}`);
 
     return NextResponse.json({ success: true, product: insertedProduct });
   } catch (err: any) {
@@ -141,7 +207,7 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const { id, slug, updates } = await req.json();
+    const { id, slug, originalSlug, updates } = await req.json();
     if (!isSupabaseConfigured) {
       return NextResponse.json({ success: true, localOnly: true });
     }
@@ -163,7 +229,7 @@ export async function PUT(req: NextRequest) {
     if (updates.new_arrival !== undefined) dbUpdates.new_arrival = updates.new_arrival;
 
     // Resolve category_id accurately (UUID check or lookup by slug)
-    if (updates.category_id && updates.category_id.length > 25) {
+    if (updates.category_id && UUID_REGEX.test(updates.category_id)) {
       dbUpdates.category_id = updates.category_id;
     } else if (updates.category_slug) {
       const { data: catData } = await client
@@ -177,7 +243,7 @@ export async function PUT(req: NextRequest) {
     }
 
     // Resolve brand_id accurately (UUID check or lookup by name)
-    if (updates.brand_id && updates.brand_id.length > 25) {
+    if (updates.brand_id && UUID_REGEX.test(updates.brand_id)) {
       dbUpdates.brand_id = updates.brand_id;
     } else if (updates.brand_name) {
       const { data: brData } = await client
@@ -190,36 +256,102 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    // Match by slug first, then fallback to id
-    const matchQuery = slug
-      ? client.from("products").update(dbUpdates).eq("slug", slug)
-      : client.from("products").update(dbUpdates).eq("id", id);
-    const { data, error } = await matchQuery.select();
+    // Match reliably: valid UUID id first, then originalSlug (before edit), then slug
+    let data: any[] | null = null;
+    let error: any = null;
+
+    if (id && UUID_REGEX.test(id)) {
+      const res = await client.from("products").update(dbUpdates).eq("id", id).select();
+      data = res.data;
+      error = res.error;
+    }
+
+    if (!error && (!data || data.length === 0) && originalSlug) {
+      const res = await client.from("products").update(dbUpdates).eq("slug", originalSlug).select();
+      data = res.data;
+      error = res.error;
+    }
+
+    if (!error && (!data || data.length === 0) && slug) {
+      const res = await client.from("products").update(dbUpdates).eq("slug", slug).select();
+      data = res.data;
+      error = res.error;
+    }
 
     if (error) {
+      console.error("[API Products PUT] Update error:", error);
       return NextResponse.json({ success: false, error: error.message }, { status: 400 });
     }
 
-    // Upsert updated variants if provided
-    if (data && data.length > 0 && Array.isArray(updates.variants) && updates.variants.length > 0) {
-      const targetProductId = data[0].id;
-      const variantPayloads = updates.variants.map((v: any) => ({
+    if (!data || data.length === 0) {
+      return NextResponse.json(
+        { success: false, error: "Matching product not found in database." },
+        { status: 404 }
+      );
+    }
+
+    const targetProduct = data[0];
+    const targetProductId = targetProduct.id;
+
+    // Sync variants cleanly: upsert current variants and delete obsolete/stale variants
+    // so old prices NEVER shadow the newly saved price!
+    if (Array.isArray(updates.variants) && updates.variants.length > 0) {
+      const variantPayloads = updates.variants.map((v: any, idx: number) => ({
         product_id: targetProductId,
-        sku: v.sku || `${slug || targetProductId}-${Date.now()}`,
+        sku: v.sku || `${targetProduct.slug || targetProductId}-${idx}-${Date.now()}`,
         condition: v.condition || "brand_new",
-        storage: v.storage,
-        ram: v.ram,
+        storage: v.storage || null,
+        ram: v.ram || null,
         color: v.color || "Default",
         color_hex: v.color_hex || "#171717",
-        battery_health: v.battery_health,
+        battery_health: v.battery_health || null,
         warranty_months: Number(v.warranty_months) || 12,
         price: Number(v.price) || Number(updates.base_price) || 0,
         original_price: v.original_price ? Number(v.original_price) : null,
-        stock_quantity: Number(v.stock_quantity) || 5,
+        stock_quantity:
+          v.stock_quantity !== undefined && v.stock_quantity !== null
+            ? Number(v.stock_quantity)
+            : 5,
         updated_at: new Date().toISOString(),
       }));
 
-      await client.from("product_variants").upsert(variantPayloads, { onConflict: "sku" });
+      const { error: upsertErr } = await client
+        .from("product_variants")
+        .upsert(variantPayloads, { onConflict: "sku" });
+
+      if (upsertErr) {
+        console.error("[API Products PUT] Variant upsert error:", upsertErr);
+        return NextResponse.json({ success: false, error: upsertErr.message }, { status: 400 });
+      }
+
+      // Remove any old/stale variants for this product that are no longer in the saved variant list
+      const activeSkus = new Set(variantPayloads.map((v: any) => v.sku));
+      const { data: existingVars } = await client
+        .from("product_variants")
+        .select("id, sku")
+        .eq("product_id", targetProductId);
+
+      const staleIds = (existingVars || [])
+        .filter((ev: any) => !activeSkus.has(ev.sku))
+        .map((ev: any) => ev.id);
+
+      if (staleIds.length > 0) {
+        const { error: delErr } = await client
+          .from("product_variants")
+          .delete()
+          .in("id", staleIds);
+        if (delErr) {
+          console.warn("[API Products PUT] Could not prune stale variants:", delErr.message);
+        }
+      }
+    }
+
+    // Immediately bust Next.js caches for storefront routes
+    revalidatePath("/", "layout");
+    revalidatePath("/products");
+    if (targetProduct.slug) revalidatePath(`/product/${targetProduct.slug}`);
+    if (originalSlug && originalSlug !== targetProduct.slug) {
+      revalidatePath(`/product/${originalSlug}`);
     }
 
     return NextResponse.json({ success: true, updated: data });
@@ -240,12 +372,21 @@ export async function DELETE(req: NextRequest) {
     }
 
     const client = getServiceSupabase();
-    const query = slug ? client.from("products").delete().eq("slug", slug) : client.from("products").delete().eq("id", id);
+    const query =
+      id && UUID_REGEX.test(id)
+        ? client.from("products").delete().eq("id", id)
+        : slug
+        ? client.from("products").delete().eq("slug", slug)
+        : client.from("products").delete().eq("id", id);
     const { error } = await query;
 
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 400 });
     }
+
+    revalidatePath("/", "layout");
+    revalidatePath("/products");
+    if (slug) revalidatePath(`/product/${slug}`);
 
     return NextResponse.json({ success: true });
   } catch (err: any) {

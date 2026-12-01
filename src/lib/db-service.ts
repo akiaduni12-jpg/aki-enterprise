@@ -20,9 +20,23 @@ export async function getProducts(): Promise<Product[]> {
   }
 
   try {
-    const { data, error } = await supabase
+    let client = supabase;
+    if (typeof window === "undefined" && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        client = getServiceSupabase();
+      } catch {
+        client = supabase;
+      }
+    }
+
+    const { data, error } = await client
       .from("products")
-      .select("*, product_variants(*)")
+      .select(`
+        *,
+        product_variants (*),
+        categories (id, name, slug),
+        brands (id, name, slug)
+      `)
       .eq("is_active", true)
       .order("created_at", { ascending: false });
 
@@ -35,32 +49,35 @@ export async function getProducts(): Promise<Product[]> {
       title: item.title,
       slug: item.slug,
       brand_id: item.brand_id,
-      brand_name: item.brand_name || "Aki Enterprise",
+      brand_name: item.brands?.name || item.brand_name || "Aki Enterprise",
       category_id: item.category_id,
-      category_slug: item.category_slug || "smartphones",
-      category_name: item.category_name || "Smartphones",
-      description: item.description,
+      category_slug: item.categories?.slug || item.category_slug || "smartphones",
+      category_name: item.categories?.name || item.category_name || "Smartphones",
+      description: item.description || "",
       features: item.features || [],
       specs: item.specs || {},
       images: item.images || [],
-      base_price: Number(item.base_price),
-      featured: item.featured,
-      best_seller: item.best_seller,
-      new_arrival: item.new_arrival,
+      base_price: Number(item.base_price) || 0,
+      featured: Boolean(item.featured),
+      best_seller: Boolean(item.best_seller),
+      new_arrival: Boolean(item.new_arrival),
       variants: (item.product_variants || []).map((v: any) => ({
         id: v.id,
         product_id: v.product_id,
         sku: v.sku,
-        condition: v.condition,
+        condition: v.condition || "brand_new",
         storage: v.storage,
         ram: v.ram,
-        color: v.color,
-        color_hex: v.color_hex,
+        color: v.color || "Default",
+        color_hex: v.color_hex || "#171717",
         battery_health: v.battery_health,
-        warranty_months: v.warranty_months,
-        price: Number(v.price),
+        warranty_months: Number(v.warranty_months) || 12,
+        price: Number(v.price) || Number(item.base_price) || 0,
         original_price: v.original_price ? Number(v.original_price) : undefined,
-        stock_quantity: v.stock_quantity,
+        stock_quantity:
+          v.stock_quantity !== undefined && v.stock_quantity !== null
+            ? Number(v.stock_quantity)
+            : 5,
       })),
       created_at: item.created_at,
     }));

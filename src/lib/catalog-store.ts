@@ -12,14 +12,17 @@ const BRANDS_STORAGE_KEY = "techhub_custom_brands";
 let isSyncingCatalog = false;
 let hasInitializedProductSync = false;
 
-export async function syncCatalogFromCloud(): Promise<Product[]> {
-  if (typeof window === "undefined" || isSyncingCatalog) {
+export async function syncCatalogFromCloud(force = false): Promise<Product[]> {
+  if (typeof window === "undefined" || (isSyncingCatalog && !force)) {
     return getStoredProducts();
   }
   isSyncingCatalog = true;
 
   try {
-    const res = await fetch("/api/products");
+    const res = await fetch(`/api/products?t=${Date.now()}`, {
+      cache: "no-store",
+      headers: { "Cache-Control": "no-cache" },
+    });
     const data = await res.json();
     if (data.success && Array.isArray(data.products) && data.products.length > 0) {
       const currentRaw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
@@ -108,7 +111,16 @@ export async function addProduct(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(product),
-    }).catch((err) => console.warn("Cloud product sync notice:", err));
+    })
+      .then((res) => res.json())
+      .then((resData) => {
+        if (resData?.success) {
+          syncCatalogFromCloud(true);
+        } else {
+          console.error("Cloud product create error:", resData?.error);
+        }
+      })
+      .catch((err) => console.warn("Cloud product sync notice:", err));
   }
 
   return product;
@@ -127,6 +139,7 @@ export function updateProduct(id: string, updates: Partial<Product>): Product[] 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         id,
+        originalSlug: target?.slug || id,
         slug: updates.slug || target?.slug || id,
         updates: {
           ...updates,
@@ -136,7 +149,16 @@ export function updateProduct(id: string, updates: Partial<Product>): Product[] 
           brand_name: updates.brand_name || target?.brand_name,
         },
       }),
-    }).catch((err) => console.warn("Cloud product update notice:", err));
+    })
+      .then((res) => res.json())
+      .then((resData) => {
+        if (resData?.success) {
+          syncCatalogFromCloud(true);
+        } else {
+          console.error("Cloud product update error:", resData?.error);
+        }
+      })
+      .catch((err) => console.warn("Cloud product update notice:", err));
   }
 
   return updated;

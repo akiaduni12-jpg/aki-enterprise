@@ -6,7 +6,12 @@ import Image from "next/image";
 import { PRODUCTS, INITIAL_HERO_BANNERS } from "@/lib/mock-data";
 import { HeroBanner, Product, Category, Brand } from "@/types/ecommerce";
 import { getStoredBanners, trackBannerClick } from "@/lib/banner-store";
-import { getStoredProducts, getStoredCategories, getStoredBrands } from "@/lib/catalog-store";
+import {
+  getStoredProducts,
+  getStoredCategories,
+  getStoredBrands,
+  syncCatalogFromCloud,
+} from "@/lib/catalog-store";
 import { formatGHS } from "@/lib/utils";
 import { useCart } from "@/context/cart-context";
 import { AuthenticQR } from "@/components/ui/authentic-qr";
@@ -65,8 +70,13 @@ export default function HomePage() {
     };
 
     loadCatalog();
+    syncCatalogFromCloud(true).then(() => loadCatalog());
     window.addEventListener("catalog_updated", loadCatalog);
-    return () => window.removeEventListener("catalog_updated", loadCatalog);
+    window.addEventListener("storage", loadCatalog);
+    return () => {
+      window.removeEventListener("catalog_updated", loadCatalog);
+      window.removeEventListener("storage", loadCatalog);
+    };
   }, []);
 
   // Sync Banners from Admin Banner Store

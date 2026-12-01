@@ -5,6 +5,9 @@ import { CatalogGrid } from "@/components/catalog-grid";
 import Link from "next/link";
 import { Filter, ChevronLeft, Search, X } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 interface ProductsPageProps {
   searchParams: Promise<{
     category?: string;
