@@ -188,14 +188,17 @@ export function deleteProduct(id: string): Product[] {
 let isSyncingCategories = false;
 let hasInitializedCategorySync = false;
 
-export async function syncCategoriesFromCloud(): Promise<Category[]> {
-  if (typeof window === "undefined" || isSyncingCategories) {
+export async function syncCategoriesFromCloud(force = false): Promise<Category[]> {
+  if (typeof window === "undefined" || (isSyncingCategories && !force)) {
     return getStoredCategories();
   }
   isSyncingCategories = true;
 
   try {
-    const res = await fetch("/api/categories");
+    const res = await fetch(`/api/categories?t=${Date.now()}`, {
+      cache: "no-store",
+      headers: { "Cache-Control": "no-cache" },
+    });
     const data = await res.json();
     if (data.success && Array.isArray(data.categories) && data.categories.length > 0) {
       const currentRaw = localStorage.getItem(CATEGORIES_STORAGE_KEY);

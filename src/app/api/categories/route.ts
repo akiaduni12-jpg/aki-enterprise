@@ -1,11 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getServiceSupabase, isSupabaseConfigured } from "@/lib/supabase";
 import { CATEGORIES } from "@/lib/mock-data";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const NO_CACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+};
 
 export async function GET() {
   try {
     if (!isSupabaseConfigured) {
-      return NextResponse.json({ success: true, categories: CATEGORIES });
+      return NextResponse.json(
+        { success: true, categories: CATEGORIES },
+        { headers: NO_CACHE_HEADERS }
+      );
     }
 
     const client = getServiceSupabase();
@@ -15,12 +28,21 @@ export async function GET() {
       .order("created_at", { ascending: true });
 
     if (error || !data || data.length === 0) {
-      return NextResponse.json({ success: true, categories: CATEGORIES, fallback: true });
+      return NextResponse.json(
+        { success: true, categories: CATEGORIES, fallback: true },
+        { headers: NO_CACHE_HEADERS }
+      );
     }
 
-    return NextResponse.json({ success: true, categories: data });
+    return NextResponse.json(
+      { success: true, categories: data },
+      { headers: NO_CACHE_HEADERS }
+    );
   } catch (err: any) {
-    return NextResponse.json({ success: true, categories: CATEGORIES, fallback: true });
+    return NextResponse.json(
+      { success: true, categories: CATEGORIES, fallback: true },
+      { headers: NO_CACHE_HEADERS }
+    );
   }
 }
 
@@ -58,6 +80,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: error.message }, { status: 400 });
     }
 
+    revalidatePath("/", "layout");
+    revalidatePath("/categories");
+    revalidatePath("/products");
+
     return NextResponse.json({ success: true, category: data });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
@@ -89,6 +115,10 @@ export async function PUT(req: NextRequest) {
     if (error) {
       return NextResponse.json({ success: false, error: error.message }, { status: 400 });
     }
+
+    revalidatePath("/", "layout");
+    revalidatePath("/categories");
+    revalidatePath("/products");
 
     return NextResponse.json({ success: true, updated: data });
   } catch (err: any) {

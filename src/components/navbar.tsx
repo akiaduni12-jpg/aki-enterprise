@@ -6,7 +6,12 @@ import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
 import { useCart } from "@/context/cart-context";
 import { CATEGORIES } from "@/lib/mock-data";
-import { getStoredProducts } from "@/lib/catalog-store";
+import {
+  getStoredProducts,
+  getStoredCategories,
+  syncCategoriesFromCloud,
+} from "@/lib/catalog-store";
+import { Category } from "@/types/ecommerce";
 import { formatGHS } from "@/lib/utils";
 import { getWishlistIds } from "@/lib/customer-store";
 import { getStoreSettings, StoreSettings, DEFAULT_STORE_SETTINGS } from "@/lib/settings-store";
@@ -36,6 +41,8 @@ export function Navbar() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [wishlistCount, setWishlistCount] = useState(0);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
+  const [navCategories, setNavCategories] = useState<Category[]>(CATEGORIES);
+  const categoriesDropdownRef = useRef<HTMLDivElement>(null);
 
   // Sync with URL search param on load or URL changes
   useEffect(() => {
@@ -81,13 +88,33 @@ export function Navbar() {
     const updateSettings = () => {
       setSettings(getStoreSettings());
     };
+    const updateCategories = () => {
+      const cats = getStoredCategories();
+      if (cats && cats.length > 0) setNavCategories(cats);
+    };
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        categoriesDropdownRef.current &&
+        !categoriesDropdownRef.current.contains(event.target as Node)
+      ) {
+        setCategoriesDropdownOpen(false);
+      }
+    };
     updateWishlist();
     updateSettings();
+    updateCategories();
+    syncCategoriesFromCloud().then(() => updateCategories());
     window.addEventListener("wishlist_updated", updateWishlist);
     window.addEventListener("settings_updated", updateSettings);
+    window.addEventListener("catalog_updated", updateCategories);
+    window.addEventListener("storage", updateCategories);
+    document.addEventListener("mousedown", handleOutsideClick);
     return () => {
       window.removeEventListener("wishlist_updated", updateWishlist);
       window.removeEventListener("settings_updated", updateSettings);
+      window.removeEventListener("catalog_updated", updateCategories);
+      window.removeEventListener("storage", updateCategories);
+      document.removeEventListener("mousedown", handleOutsideClick);
     };
   }, []);
 
@@ -397,10 +424,10 @@ export function Navbar() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between text-xs font-medium">
           <div className="flex items-center gap-6 py-2">
             {/* "All Categories" Solid Orange Button with Dropdown */}
-            <div className="relative">
+            <div className="relative" ref={categoriesDropdownRef}>
               <button
                 onClick={() => setCategoriesDropdownOpen(!categoriesDropdownOpen)}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#F26A00] to-[#FF8A24] text-white font-bold text-xs shadow-xs hover:from-[#d95e00] hover:to-[#F26A00] transition"
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#F26A00] to-[#FF8A24] text-white font-bold text-xs shadow-xs hover:from-[#d95e00] hover:to-[#F26A00] transition cursor-pointer"
               >
                 <Menu className="w-4 h-4" />
                 <span>All Categories</span>
@@ -410,17 +437,26 @@ export function Navbar() {
               {/* Dropdown Menu */}
               {categoriesDropdownOpen && (
                 <div className="absolute top-full left-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-50 animate-in fade-in slide-in-from-top-2">
-                  {CATEGORIES.map((cat) => (
+                  <div className="max-h-72 overflow-y-auto">
+                    {navCategories.map((cat) => (
+                      <Link
+                        key={cat.id}
+                        href={`/products?category=${cat.slug}`}
+                        onClick={() => setCategoriesDropdownOpen(false)}
+                        className="block px-4 py-2.5 text-xs text-gray-700 hover:bg-orange-50 hover:text-[#F26A00] transition font-semibold"
+                      >
+                        {cat.name}
+                      </Link>
+                    ))}
+                  </div>
+                  <div className="border-t border-gray-100 mt-1 pt-1 space-y-0.5">
                     <Link
-                      key={cat.id}
-                      href={`/products?category=${cat.slug}`}
+                      href="/categories"
                       onClick={() => setCategoriesDropdownOpen(false)}
-                      className="block px-4 py-2.5 text-xs text-gray-700 hover:bg-orange-50 hover:text-[#F26A00] transition font-semibold"
+                      className="block px-4 py-2 text-xs font-bold text-slate-800 hover:bg-orange-50 hover:text-[#F26A00] transition"
                     >
-                      {cat.name}
+                      View All Categories Page →
                     </Link>
-                  ))}
-                  <div className="border-t border-gray-100 mt-1 pt-1">
                     <Link
                       href="/products"
                       onClick={() => setCategoriesDropdownOpen(false)}
@@ -434,12 +470,26 @@ export function Navbar() {
             </div>
 
             {/* Main Nav Links */}
-            <nav className="flex items-center gap-7 font-bold text-xs text-slate-800">
+            <nav className="flex items-center gap-6 font-bold text-xs text-slate-800">
               <Link
                 href="/"
-                className="text-[#F26A00] border-b-2 border-[#F26A00] pb-1 transition"
+                className={`${
+                  pathname === "/"
+                    ? "text-[#F26A00] border-b-2 border-[#F26A00] pb-1"
+                    : "hover:text-[#F26A00]"
+                } transition`}
               >
                 Home
+              </Link>
+              <Link
+                href="/categories"
+                className={`${
+                  pathname === "/categories"
+                    ? "text-[#F26A00] border-b-2 border-[#F26A00] pb-1"
+                    : "hover:text-[#F26A00]"
+                } transition`}
+              >
+                Categories
               </Link>
               <Link
                 href="/products?category=smartphones"
