@@ -138,18 +138,70 @@ export default function AdminCatalogPage() {
     return () => window.removeEventListener("catalog_updated", handleUpdate);
   }, []);
 
+  // Compress large images client-side before uploading to prevent >4.5MB serverless failures & base64 bloat
+  const compressImageFile = (file: File, maxDim = 1200, quality = 0.82): Promise<File> => {
+    return new Promise((resolve) => {
+      if (!file.type.startsWith("image/") || file.size < 600_000) {
+        resolve(file);
+        return;
+      }
+      const img = new window.Image();
+      const objectUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file);
+              return;
+            }
+            const compressed = new File(
+              [blob],
+              file.name.replace(/\.[^.]+$/, ".jpg"),
+              { type: "image/jpeg" }
+            );
+            resolve(compressed.size < file.size ? compressed : file);
+          },
+          "image/jpeg",
+          quality
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+  };
+
   // Handle image file upload with Cloudinary CDN integration
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     destination: "product" | "category" | "brand"
   ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     setIsUploadingImage(true);
-    showToast("Uploading to Cloudinary CDN...");
+    showToast("Optimizing & uploading to Cloudinary CDN...");
 
     try {
+      const file = await compressImageFile(rawFile);
       const folderMap = {
         product: "aki_enterprise/products",
         category: "aki_enterprise/categories",
@@ -166,51 +218,29 @@ export default function AdminCatalogPage() {
       });
 
       if (!res.ok) {
-        throw new Error("Upload failed");
+        throw new Error(`Upload failed (${res.status})`);
       }
 
       const data = await res.json();
       const uploadedUrl = data.url;
 
+      if (!uploadedUrl || (uploadedUrl.startsWith("data:") && uploadedUrl.length > 80_000)) {
+        throw new Error("Cloudinary CDN upload did not return a hosted URL.");
+      }
+
       if (destination === "product") {
         setPImages((prev) => [...prev, uploadedUrl]);
-        showToast(
-          data.provider === "cloudinary"
-            ? "Image hosted on Cloudinary CDN!"
-            : "Image uploaded to product gallery!"
-        );
+        showToast("Image hosted on Cloudinary CDN!");
       } else if (destination === "category") {
         setCImageUrl(uploadedUrl);
-        showToast(
-          data.provider === "cloudinary"
-            ? "Category image hosted on Cloudinary CDN!"
-            : "Category image attached!"
-        );
+        showToast("Category image hosted on Cloudinary CDN!");
       } else if (destination === "brand") {
         setBLogoUrl(uploadedUrl);
-        showToast(
-          data.provider === "cloudinary"
-            ? "Brand logo hosted on Cloudinary CDN!"
-            : "Brand logo attached!"
-        );
+        showToast("Brand logo hosted on Cloudinary CDN!");
       }
     } catch (err: any) {
-      console.error("Cloudinary upload failed, using local reader fallback", err);
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result as string;
-        if (destination === "product") {
-          setPImages((prev) => [...prev, result]);
-          showToast("Image attached locally.");
-        } else if (destination === "category") {
-          setCImageUrl(result);
-          showToast("Category image attached locally.");
-        } else if (destination === "brand") {
-          setBLogoUrl(result);
-          showToast("Brand logo attached locally.");
-        }
-      };
-      reader.readAsDataURL(file);
+      console.error("Cloudinary upload failed:", err);
+      showToast("Image upload failed. Please try a smaller image or check connection.");
     } finally {
       setIsUploadingImage(false);
       e.target.value = "";

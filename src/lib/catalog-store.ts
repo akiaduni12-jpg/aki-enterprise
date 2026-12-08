@@ -11,6 +11,41 @@ const BRANDS_STORAGE_KEY = "techhub_custom_brands";
 
 let isSyncingCatalog = false;
 let hasInitializedProductSync = false;
+let inMemoryProducts: Product[] | null = null;
+
+const MAX_CACHED_DATA_URI_LENGTH = 60_000;
+
+function sanitizeProductsForCache(products: Product[]): Product[] {
+  return products.map((p) => ({
+    ...p,
+    images: (p.images || []).map((img) =>
+      typeof img === "string" && img.startsWith("data:") && img.length > MAX_CACHED_DATA_URI_LENGTH
+        ? "/placeholder.png"
+        : img
+    ),
+  }));
+}
+
+function safeCacheProducts(products: Product[]): void {
+  inMemoryProducts = products;
+  if (typeof window === "undefined") return;
+  try {
+    const clean = sanitizeProductsForCache(products);
+    const newRaw = JSON.stringify(clean);
+    const currentRaw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
+    if (currentRaw !== newRaw) {
+      localStorage.setItem(PRODUCTS_STORAGE_KEY, newRaw);
+    }
+  } catch (err) {
+    // Never allow localStorage QuotaExceededError to break catalog or cart
+    try {
+      localStorage.removeItem(PRODUCTS_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    console.warn("Skipped caching catalog to localStorage (quota protected):", err);
+  }
+}
 
 export async function syncCatalogFromCloud(force = false): Promise<Product[]> {
   if (typeof window === "undefined" || (isSyncingCatalog && !force)) {
@@ -25,10 +60,10 @@ export async function syncCatalogFromCloud(force = false): Promise<Product[]> {
     });
     const data = await res.json();
     if (data.success && Array.isArray(data.products) && data.products.length > 0) {
-      const currentRaw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
-      const newRaw = JSON.stringify(data.products);
-      if (currentRaw !== newRaw) {
-        localStorage.setItem(PRODUCTS_STORAGE_KEY, newRaw);
+      const prevMemory = inMemoryProducts ? JSON.stringify(inMemoryProducts) : null;
+      const nextMemory = JSON.stringify(data.products);
+      safeCacheProducts(data.products);
+      if (prevMemory !== nextMemory) {
         window.dispatchEvent(new Event("catalog_updated"));
       }
       return data.products;
@@ -46,10 +81,14 @@ export function getStoredProducts(): Product[] {
     return PRODUCTS;
   }
 
+  if (inMemoryProducts && inMemoryProducts.length > 0) {
+    return inMemoryProducts;
+  }
+
   try {
     const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
     if (!raw) {
-      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(PRODUCTS));
+      safeCacheProducts(PRODUCTS);
       if (!hasInitializedProductSync) {
         hasInitializedProductSync = true;
         setTimeout(() => syncCatalogFromCloud(), 50);
@@ -64,6 +103,7 @@ export function getStoredProducts(): Product[] {
 
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
+      inMemoryProducts = parsed;
       return parsed;
     }
     return PRODUCTS;
@@ -74,13 +114,10 @@ export function getStoredProducts(): Product[] {
 }
 
 export function saveStoredProducts(products: Product[]): void {
+  inMemoryProducts = products;
   if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(products));
-    window.dispatchEvent(new Event("catalog_updated"));
-  } catch (err) {
-    console.error("Error saving products:", err);
-  }
+  safeCacheProducts(products);
+  window.dispatchEvent(new Event("catalog_updated"));
 }
 
 export async function addProduct(
