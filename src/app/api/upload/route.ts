@@ -31,33 +31,29 @@ export async function POST(req: NextRequest) {
       const bytes = await file.arrayBuffer();
       const buffer = Buffer.from(bytes);
 
-      // If Cloudinary keys are configured, upload to Cloudinary
-      if (isCloudinaryConfigured()) {
-        const uploadResult = await uploadBufferToCloudinary(buffer, folder);
-        return NextResponse.json({
-          success: true,
-          provider: "cloudinary",
-          url: uploadResult.secure_url,
-          public_id: uploadResult.public_id,
-          width: uploadResult.width,
-          height: uploadResult.height,
-          format: uploadResult.format,
-          bytes: uploadResult.bytes,
-        });
-      } else {
-        // Fallback: If Cloudinary keys are not set yet, return base64 Data URI so the app keeps functioning seamlessly
-        const base64 = buffer.toString("base64");
-        const mimeType = file.type || "image/jpeg";
-        const dataUrl = `data:${mimeType};base64,${base64}`;
-
-        return NextResponse.json({
-          success: true,
-          provider: "local_fallback",
-          url: dataUrl,
-          message:
-            "Cloudinary credentials missing in .env.local. Stored as local image fallback. Add CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET to enable direct Cloudinary CDN hosting.",
-        });
+      // Strictly require Cloudinary CDN so oversized base64 data never enters the database
+      if (!isCloudinaryConfigured()) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Cloudinary CDN is not configured on this server. Add NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.",
+          },
+          { status: 503 }
+        );
       }
+
+      const uploadResult = await uploadBufferToCloudinary(buffer, folder);
+      return NextResponse.json({
+        success: true,
+        provider: "cloudinary",
+        url: uploadResult.secure_url,
+        public_id: uploadResult.public_id,
+        width: uploadResult.width,
+        height: uploadResult.height,
+        format: uploadResult.format,
+        bytes: uploadResult.bytes,
+      });
     }
 
     // 2. JSON Base64 upload
@@ -83,28 +79,28 @@ export async function POST(req: NextRequest) {
 
       // If base64 data url
       if (image.startsWith("data:")) {
+        if (!isCloudinaryConfigured()) {
+          return NextResponse.json(
+            {
+              success: false,
+              error:
+                "Cloudinary CDN is not configured on this server. Base64 fallback is disabled.",
+            },
+            { status: 503 }
+          );
+        }
+
         const base64Data = image.split(",")[1];
         const buffer = Buffer.from(base64Data, "base64");
-
-        if (isCloudinaryConfigured()) {
-          const uploadResult = await uploadBufferToCloudinary(buffer, folder);
-          return NextResponse.json({
-            success: true,
-            provider: "cloudinary",
-            url: uploadResult.secure_url,
-            public_id: uploadResult.public_id,
-            width: uploadResult.width,
-            height: uploadResult.height,
-          });
-        } else {
-          return NextResponse.json({
-            success: true,
-            provider: "local_fallback",
-            url: image,
-            message:
-              "Cloudinary credentials missing in .env.local. Stored as local image fallback.",
-          });
-        }
+        const uploadResult = await uploadBufferToCloudinary(buffer, folder);
+        return NextResponse.json({
+          success: true,
+          provider: "cloudinary",
+          url: uploadResult.secure_url,
+          public_id: uploadResult.public_id,
+          width: uploadResult.width,
+          height: uploadResult.height,
+        });
       }
 
       return NextResponse.json(

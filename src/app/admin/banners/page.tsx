@@ -104,14 +104,65 @@ export default function AdminBannersPage() {
     setTimeout(() => setNotification(null), 3000);
   };
 
+  const compressBannerImage = (file: File, maxDim = 1920, quality = 0.85): Promise<File> => {
+    return new Promise((resolve) => {
+      if (!file.type.startsWith("image/") || file.size < 800_000) {
+        resolve(file);
+        return;
+      }
+      const img = new window.Image();
+      const objectUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file);
+              return;
+            }
+            const compressed = new File(
+              [blob],
+              file.name.replace(/\.[^.]+$/, ".jpg"),
+              { type: "image/jpeg" }
+            );
+            resolve(compressed.size < file.size ? compressed : file);
+          },
+          "image/jpeg",
+          quality
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     setIsUploading(true);
-    showNotification("Uploading 16:9 banner to Cloudinary CDN...");
+    showNotification("Optimizing & uploading 16:9 banner to Cloudinary CDN...");
 
     try {
+      const file = await compressBannerImage(rawFile, 1920, 0.85);
       const formData = new FormData();
       formData.append("file", file);
       formData.append("folder", "aki_enterprise/banners");
@@ -121,25 +172,16 @@ export default function AdminBannersPage() {
         body: formData,
       });
 
-      if (!res.ok) {
-        throw new Error("Upload failed");
+      const data = await res.json();
+      if (!res.ok || !data?.url || data.url.startsWith("data:")) {
+        throw new Error(data?.error || "Cloudinary upload failed");
       }
 
-      const data = await res.json();
       setImageUrl(data.url);
-      showNotification(
-        data.provider === "cloudinary"
-          ? "16:9 Banner hosted on Cloudinary CDN!"
-          : "16:9 Banner file attached!"
-      );
+      showNotification("16:9 Banner hosted on Cloudinary CDN!");
     } catch (err: any) {
-      console.error("Cloudinary upload failed, using local fallback", err);
-      const reader = new FileReader();
-      reader.onload = () => {
-        setImageUrl(reader.result as string);
-        showNotification("16:9 image file loaded into preview!");
-      };
-      reader.readAsDataURL(file);
+      console.error("Cloudinary banner upload failed:", err);
+      showNotification("Banner upload failed. Please try a smaller image or check connection.");
     } finally {
       setIsUploading(false);
       e.target.value = "";
@@ -147,13 +189,14 @@ export default function AdminBannersPage() {
   };
 
   const handleMobileFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     setIsUploadingMobile(true);
-    showNotification("Uploading mobile banner to CDN...");
+    showNotification("Optimizing & uploading mobile banner to Cloudinary CDN...");
 
     try {
+      const file = await compressBannerImage(rawFile, 1080, 0.84);
       const formData = new FormData();
       formData.append("file", file);
       formData.append("folder", "aki_enterprise/banners_mobile");
@@ -163,17 +206,16 @@ export default function AdminBannersPage() {
         body: formData,
       });
 
-      if (!res.ok) throw new Error("Upload failed");
       const data = await res.json();
+      if (!res.ok || !data?.url || data.url.startsWith("data:")) {
+        throw new Error(data?.error || "Cloudinary mobile banner upload failed");
+      }
+
       setMobileImageUrl(data.url);
-      showNotification("Mobile banner uploaded successfully!");
+      showNotification("Mobile banner hosted on Cloudinary CDN!");
     } catch (err: any) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setMobileImageUrl(reader.result as string);
-        showNotification("Mobile banner image loaded!");
-      };
-      reader.readAsDataURL(file);
+      console.error("Cloudinary mobile banner upload failed:", err);
+      showNotification("Mobile banner upload failed. Please try again.");
     } finally {
       setIsUploadingMobile(false);
       e.target.value = "";

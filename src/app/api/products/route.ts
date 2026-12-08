@@ -9,6 +9,16 @@ export const revalidate = 0;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function sanitizeHostedImages(images: unknown): string[] {
+  if (!Array.isArray(images)) return [];
+  return images.filter(
+    (img): img is string =>
+      typeof img === "string" &&
+      img.trim().length > 0 &&
+      !img.trim().startsWith("data:")
+  );
+}
+
 const NO_CACHE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
   Pragma: "no-cache",
@@ -145,7 +155,7 @@ export async function POST(req: NextRequest) {
           slug,
           description: productData.description || "",
           base_price: Number(productData.base_price) || 0,
-          images: productData.images || [],
+          images: sanitizeHostedImages(productData.images),
           features: productData.features || [],
           specs: productData.specs || {},
           featured: Boolean(productData.featured),
@@ -221,7 +231,7 @@ export async function PUT(req: NextRequest) {
     if (updates.slug !== undefined) dbUpdates.slug = updates.slug;
     if (updates.description !== undefined) dbUpdates.description = updates.description;
     if (updates.base_price !== undefined) dbUpdates.base_price = Number(updates.base_price);
-    if (updates.images !== undefined) dbUpdates.images = updates.images;
+    if (updates.images !== undefined) dbUpdates.images = sanitizeHostedImages(updates.images);
     if (updates.features !== undefined) dbUpdates.features = updates.features;
     if (updates.specs !== undefined) dbUpdates.specs = updates.specs;
     if (updates.featured !== undefined) dbUpdates.featured = updates.featured;
